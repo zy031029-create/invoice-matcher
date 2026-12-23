@@ -37,6 +37,19 @@ input[type=checkbox],input[type=radio]{margin:0;width:16px;height:16px;accent-co
 #replaceInput{position:absolute;width:1px;height:1px;opacity:0}
 #replace:focus-within{outline:2px solid #aacbff}
 @media(max-width:440px){#tabFile{padding:0 6px}.tabs button{padding:0 6px}}
+
+.params{grid-template-columns:minmax(0,1fr) minmax(310px,1.05fr)}
+.criteria{border-top:1px solid var(--line);padding-top:16px;margin-top:17px}
+.criteriaFields{display:flex;gap:14px;align-items:center;margin:8px 0 10px}
+#special{min-height:68px;flex:1;min-width:0;width:100%;margin:0;white-space:pre-wrap;line-height:1.5;resize:vertical}
+#rateField{flex:0 0 28%;gap:4px}
+.examples{gap:7px;margin-bottom:9px}
+.examples button{font-size:12px;height:auto;white-space:normal;padding:5px 10px;border:1px solid #d6e3f9;color:#305ba4;background:#f4f8ff}
+.examples button:hover{background:#e4eeff}
+.ruleActions{margin-top:16px;display:flex;justify-content:flex-end}
+#btnSolve{height:44px;min-width:160px;font-size:16px}
+#clearSpecial{height:24px}
+@media(max-width:680px){.criteriaFields{display:block}#rateField{margin-top:5px}.params{grid-template-columns:1fr}#btnSolve{width:100%}.examples span{width:100%}}
 </style>
 </head>
 <body>
@@ -71,14 +84,30 @@ input[type=checkbox],input[type=radio]{margin:0;width:16px;height:16px;accent-co
 <section id="paramCard"><div class="line"><h2><b>2</b>设置目标</h2><span class="hint" id="current">默认使用含税金额，导入后可切换列</span></div>
 <div class="params"><label class="target">目标金额（元）<div><span>¥</span><input type="text" id="targetInput" inputmode="decimal" placeholder="输入金额，如 12,500.00"></div></label>
 <div><div class="hint">凑数方式</div><div class="modes"><label class="field"><input type="radio" name="mode" value="exceed" checked>允许超过目标</label><label class="field"><input type="radio" name="mode" value="notexceed">不超过目标</label></div></div>
-<button class="primary" id="btnSolve" disabled><span id="solveText">开始凑数</span><svg><use href="#go"/></svg></button></div>
+</div>
 <div class="line paramfoot"><label class="field"><input type="checkbox" id="chkOldFirst" disabled>老票优先 <span class="hint" id="dateHint">识别到日期或年份后可用</span></label><span class="hint" id="modeHint">优先精确匹配，找不到时取绝对差最小的组合</span></div>
+<div class="criteria">
+  <div class="line"><label for="special"><strong>特殊要求</strong> <span class="hint">选填</span></label><button id="clearSpecial" class="link" hidden>清空要求</button></div>
+  <div class="criteriaFields">
+    <textarea rows="2" maxlength="500" id="special" aria-label="特殊要求" placeholder="例如，必须保留 3 张 13 个点的发票，9% 的最多 1 张"></textarea>
+    <label class="target" id="rateField" hidden>税率列<select id="selRate"><option value="-1">请选择税率列</option></select></label>
+  </div>
+  <div class="row examples"><span class="hint">点击填入示例</span>
+    <button data-rule="保留3张13%的票">13% 恰好 3 张</button>
+    <button data-rule="13个点的票至少3张">13% 至少 3 张</button>
+    <button data-rule="13%全部保留，排除6%">保留全部 13%，排除 6%</button>
+    <button data-rule="总共5张，其中13%至少2张">总共 5 张，其中 13% 至少 2 张</button>
+  </div>
+  <p class="hint">按明细行计数，手动必选行计入张数。默认按“恰好”理解，其他税率仍可参与凑数。多条要求用逗号分隔。</p>
+  <div class="alert" id="ruleStatus" role="status"></div><div class="alert" id="taxWarning" role="status"></div>
+</div>
+<div class="ruleActions"><button class="primary" id="btnSolve" disabled><span id="solveText">开始凑数</span><svg><use href="#go"/></svg></button></div>
 <div class="alert" id="solveAlert" role="alert"></div>
 </section>
 <section id="resultCard" hidden><div class="line"><h2><b>3</b>凑数结果</h2><span class="tag" id="stExact"></span></div>
 <div class="stats"><div><p class="hint">选中张数</p><strong id="stCount"></strong></div><div><p class="hint" id="sumTitle"></p><strong id="stSum"></strong></div><div><p class="hint">差额（合计 − 目标）</p><strong id="stDiff"></strong></div><div><p class="hint">计算用时</p><strong id="stTime"></strong></div></div>
 <div class="line"><span class="hint" id="resultInfo"></span><label class="field"><input type="checkbox" id="onlySel">只看选中行</label></div>
-<div class="table-box" id="resultTable"></div><div id="resPages" class="row pager hint"></div>
+<div class="alert" id="ruleResult"></div><div class="table-box" id="resultTable"></div><div id="resPages" class="row pager hint"></div>
 <div class="alert" id="resultHint"></div><div class="row tools"><button class="primary" id="btnXlsx"><svg><use href="#down"/></svg>导出 Excel（原表＋结果）</button><button id="btnCopySel">复制选中行</button><button id="btnCopyDel">复制删除清单</button><button id="btnCsv">导出选中行 CSV</button></div>
 <div class="alert" id="resultAlert" role="status"></div></section>
 <footer class="help"><svg><use href="#excel"/></svg><span id="exportHint">导出 Excel 时，第 1 张为原表，第 2 张为选中行，两张表沿用相同的列顺序和格式。原文件不变。</span></footer>
@@ -154,11 +183,71 @@ function detectColumns(headers){
       if(/^(含税金额|价税合计金额|价税合计|金额含税|含税|含税总额|含税合计|含税总金额|价税合计小写|含税金额小写)$/.test(h))return 10;
       return /价税合计|含税金额|金额含税|含税总|含税合计|发票含税|含税价$|含税款|grossamount|amountincl(?:uding)?tax|totalwithtax/.test(h)?8:0;
     }),
+    rate:pick(h=>/^(?:增值税)?(?:税率|税点|征收率|适用税率|taxrate|vatrate)%?$/.test(h)?10:/税率|税点|征收率|taxrate|vatrate/.test(h)?7:0),
     date:pick(h=>/开票日期|发票日期|开票时间|发票开具日期|invoicedate/.test(h)?10:/日期|时间|^date$/.test(h)?6:/年度|年份|开票年|^年$|^year$/.test(h)?4:0),
     id:pick(h=>/发票号|发票编号|票据号码|invoiceno|invoicenumber/.test(h)?10:/单据号|票号|票据号|单据编号|编号|号码/.test(h)?6:0)
   };
 }
-function solve(optional,baseSumCents,targetCents,allowExceed=true,preferOld=true,timeBudgetMs=4800){
+// Local grammar for a count, optionally scoped to one tax rate.
+function chineseNumber(s){
+  const d=k=>'零一二三四五六七八九'.indexOf(k);
+  s=s.replace(/两/g,'二').replace(/〇/g,'零');
+  if(/^[一二三四五六七八九]?十[一二三四五六七八九]?$/.test(s)){
+    let [a,b]=s.split('十');return (a?d(a):1)*10+(b?d(b):0);
+  }
+  return [...s].map(d).join('');
+}
+function taxValue(v,format=''){
+  if(v==null||typeof v==='boolean')return null;
+  let s=String(v).normalize('NFKC').replace(/\s/g,'').replace(/^(增值税)?税率[为是:=]?/,'').replace(/(?:个点|个百分点|点)$/,'%');
+  if(/^(免税|免征|不征税|免征增值税)$/.test(s))return '免税';
+  if(s==='零税率')return 0;
+  if(!/^(?:\d+(?:\.\d+)?|\.\d+)%?$/.test(s))return null;
+  let n=Number(s.replace('%',''));
+  if(!s.endsWith('%')&&(n<1||typeof v==='number'&&/%/.test(format)))n*=100;
+  return n>=0&&n<=100?+n.toFixed(6):null;
+}
+function parseRules(raw){
+  if(!raw.trim())return [];
+  let s=raw.normalize('NFKC').replace(/[ \t　]/g,'').replace(/一定|一共|一并/g,v=>v==='一定'?'必须':v==='一共'?'总共':'').replace(/[零〇一二两三四五六七八九十]+/g,chineseNumber)
+    .replace(/百分之(\d+(?:\.\d+)?)/g,'$1%').replace(/(\d+(?:\.\d+)?)(?:个百分点|个点|点)(?:的)?/g,'$1%')
+    .replace(/(税率|税点|征收率)[为是:=]?(\d+(?:\.\d+)?)(?![\d.%张条笔份行])/g,'$1$2%')
+    .replace(/(?:并且|同时|另外|以及|还有|再加上|加上|还要|和|且|另需)/g,';')
+    .replace(/[,、;。!\r\n]+$/g,'');
+  if(!s||s.length>500)throw Error('请输入简短的张数或税率要求。');
+  let clauses=s.split(/[,、;。!\r\n]+/).filter(Boolean);
+  if(!clauses.length||clauses.length>12)throw Error('请将条件分成 1 至 12 条，用逗号隔开。');
+  return clauses.map(part=>{
+    const fail=()=>{throw Error('未识别「'+part+'」。可写“13%保留3张，9%至少1张”或“总共5张”。请检查后再计算。')};
+    let t=part,rate=null;
+    let token=t.match(/(?:\d+(?:\.\d+)?%|免税)/g)||[];
+    if(token.length>1)fail();
+    if(token.length){
+      rate=taxValue(token[0]);if(rate===null)fail();
+      t=t.replace(token[0],'#');
+    }
+    let q=t.match(/(\d+)(?:张|条|笔|份|行|个票)/);
+    if(q){if(!Number.isSafeInteger(+q[1])||+q[1]>1048576)fail();t=t.replace(q[0],'@')}
+    let ops=[];
+    t=t.replace(/不少于|不低于|不得少于|至少|最少|起码|以上|>=|≥|不能超过|不超过|不得超过|不多于|至多|最多|以内|以下|<=|≤|恰好|刚好|正好|必须是|仅需|仅选|只选|只要|只保留|等于|=|全部|所有|全选|全都|全留|都要|都保留|全要|不要|不选|不留|不含|排除|剔除|去掉|不能有|不保留|不需要|不要选|不能选|禁止/g,x=>{
+      ops.push(/^(不少于|不低于|不得少于|至少|最少|起码|以上|>=|≥)$/.test(x)?'min':
+        /^(不能超过|不超过|不得超过|不多于|至多|最多|以内|以下|<=|≤)$/.test(x)?'max':
+        /^(全部|所有|全选|全都|全留|都要|都保留|全要)$/.test(x)?'all':
+        /^(不要|不选|不留|不含|排除|剔除|去掉|不能有|不保留|不需要|不要选|不能选|禁止)$/.test(x)?'none':'exact');
+      return '';
+    });
+    let op=ops[0]||'exact';
+    if(ops.some(x=>x!==op)||(!q&&!['none','all'].includes(op))||(q&&['none','all'].includes(op))||(!q&&rate===null))fail();
+    if(rate===null&&/税率|税点|征收率/.test(t))fail();
+    if(rate!==null&&/(?:总共|合计|总计|共计)@.*(?:其中|含有|包含|包括)/.test(t))fail();
+    const extra=t.replace(/请帮我|帮我|麻烦|给我|我想要|我想|我需要|我|请|必须|务必|需保留|需选|需要|要求|确保|保证|一定|必须得|应当|至少要|其中|里面|里|总共|合计|总计|共计|共|总张数|数量|保留|留出|留下|留|包含|包括|含有|选中|选取|挑选|选择|必选|选出|选|有|用|要|都|得|增值税|发票|专票|票据|票|数据|明细|记录|征收率|税率|税点|税|的|是|为|把|给|得|算上|纳入|带上|加上|加|#|@|:|\(|\)/g,'');
+    if(extra)fail();
+    const count=q?+q[1]:0,scope=rate===null?'总张数':rate==='免税'?rate:rate+'% 税率';
+    const desc=scope+' · '+(op==='all'?'全部保留':op==='none'?'排除':({min:'至少',max:'最多',exact:'恰好'}[op]+' '+count+' 张'));
+    return {rate,op,count,scope,desc};
+  });
+}
+function solve(optional,baseSumCents,targetCents,allowExceed=true,preferOld=true,timeBudgetMs=4800,limits=null){
   const n=optional.length,t=targetCents-baseSumCents, money=optional.map(o=>o.cents);
   const hasDates=preferOld&&optional.some(o=>o.date!=null),dates=optional.map(o=>hasDates?(o.date??120000):0);
   let best={diff:Infinity,dateSum:Infinity,count:Infinity}, choice=null;
@@ -172,6 +261,102 @@ function solve(optional,baseSumCents,targetCents,allowExceed=true,preferOld=true
   function done(proven){
     if(!choice)return {infeasible:true,selected:Array(n).fill(false)};
     return {selected:choice,sumCents:best.sum+baseSumCents,diffCents:best.sum-t,proven};
+  }
+  if(limits){
+    // Individual rows belong to exactly one rate bucket. Required rows
+    // have already reduced both these bounds and the overall count bounds.
+    const {lo,hi,groups}=limits,group=optional.map(o=>o.group),ids=money.map((_,i)=>i);
+    const inc=ids.slice().sort((a,b)=>money[a]-money[b]||dates[a]-dates[b]);
+    const dec=ids.slice().sort((a,b)=>money[b]-money[a]||dates[a]-dates[b]);
+    const zero=()=>groups.map(()=>0);
+    function seed(order,dir){
+      const sel=Array(n).fill(false),cnt=zero();
+      let sum=0,ds=0,k=0;
+      function put(i){
+        sel[i]=true;cnt[group[i]]++;sum+=money[i];ds+=dates[i];k++;
+      }
+      for(let i of order)if(cnt[group[i]]<groups[group[i]].lo)put(i);
+      for(let i of order){
+        let g=group[i];
+        if(k>=hi)break;
+        if(sel[i]||cnt[g]>=groups[g].hi)continue;
+        if(k<lo||(dir?money[i]*dir>0:distance(sum+money[i])<distance(sum)))put(i);
+      }
+      if(k>=lo&&k<=hi&&groups.every((g,i)=>cnt[i]>=g.lo&&cnt[i]<=g.hi))consider(sum,ds,k,()=>sel.slice());
+      return {sel,cnt,sum,ds,k};
+    }
+    // Lowest feasible amount, including negative invoices, is a certificate
+    // of impossibility for a hard spending cap.
+    let lowest=seed(inc,-1);
+    if(!allowExceed&&lowest.sum>t)return {infeasible:true,minimum:baseSumCents+lowest.sum};
+    seed(dec,1);seed(dec,0);
+    if(n<=440){
+      let ord=ids.slice().sort((a,b)=>money[b]-money[a]||group[a]-group[b]||dates[a]-dates[b]);
+      let low=Array(n+1).fill(0),high=low.slice(),left=zero(),take=zero(),sel=Array(n).fill(false),skip=[];
+      for(let p=n-1;p>=0;p--){
+        let i=ord[p],j=ord[p+1];left[group[i]]++;
+        low[p]=low[p+1]+Math.min(0,money[i]);high[p]=high[p+1]+Math.max(0,money[i]);
+        skip[p]=j!=null&&group[i]===group[j]&&money[i]===money[j]?skip[p+1]:p+1;
+      }
+      let nodes=0,timeout=false,stop=Date.now()+Math.floor(timeBudgetMs*.6);
+      // need = sum of outstanding minima, room = sum of usable capacities
+      function dfs(p,s,ds,k,need,room){
+        if(timeout||k+need>hi||k+room<lo)return;
+        if(n>22&&!(++nodes&4095)&&Date.now()>=stop){timeout=true;return}
+        let floor=s+low[p],ceiling=s+high[p];
+        if(!allowExceed&&floor>t)return;
+        let bound=Math.max(0,floor-t,t-ceiling);
+        if(!better(bound,ds,k+need))return;
+        if(!need&&k>=lo)consider(s,ds,k,()=>sel.slice());
+        if(p===n||k===hi||(!need&&k>=lo&&s>=t&&low[p]===0))return;
+        const i=ord[p],g=group[i],rule=groups[g],slots=rule.hi-take[g],available=left[g];
+        if(slots>0){
+          const missing=take[g]<rule.lo;
+          sel[i]=true;take[g]++;left[g]--;
+          dfs(p+1,s+money[i],ds+dates[i],k+1,need-Number(missing),room-1);
+          sel[i]=false;take[g]--;left[g]++;
+        }
+        const remain=available-(skip[p]-p);
+        if(take[g]+remain>=rule.lo){
+          left[g]=remain;
+          dfs(skip[p],s,ds,k,need,room-Math.min(available,slots)+Math.min(remain,slots));
+          left[g]=available;
+        }
+      }
+      dfs(0,0,0,0,groups.reduce((s,g)=>s+g.lo,0),groups.reduce((s,g,i)=>s+Math.min(g.hi,left[i]),0));
+      if(!timeout)return done(true);
+      if(!best.diff)return done(false);
+    }
+    // Large inputs: retain a feasible seed and improve it only by legal moves.
+    let round=0;
+    const old=ids.slice().sort((a,b)=>dates[a]-dates[b]||money[b]-money[a]);
+    while(Date.now()<deadline&&round<12000){
+      const order=round===0?dec:round===1?old:ids.slice();
+      if(round>1)for(let p=n-1;p>0;p--){let q=Math.floor(Math.random()*(p+1));[order[p],order[q]]=[order[q],order[p]]}
+      let {sel,cnt,sum,ds,k}=round===0?lowest:seed(order,0);
+      round++;
+      function change(a,b){
+        const ga=group[a],gb=group[b],num=k+(b!=null?1:0)-(a!=null?1:0);
+        if(num<lo||num>hi)return false;
+        if(ga!==gb&&((a!=null&&cnt[ga]<=groups[ga].lo)||(b!=null&&cnt[gb]>=groups[gb].hi)))return false;
+        let s=sum+(money[b]||0)-(money[a]||0),d=ds+(dates[b]||0)-(dates[a]||0),delta=distance(s);
+        if(delta===Infinity||!better(delta,d,num,{diff:distance(sum),dateSum:ds,count:k}))return false;
+        if(a!=null){sel[a]=false;cnt[ga]--}
+        if(b!=null){sel[b]=true;cnt[gb]++}
+        sum=s;ds=d;k=num;consider(sum,ds,k,()=>sel.slice());return true;
+      }
+      for(let step=0;step<35&&Date.now()<deadline;step++){
+        let changed=false;
+        for(let i of order)if(sel[i]?change(i,null):change(null,i))changed=true;
+        for(let i of order)if(sel[i]){
+          if(Date.now()>=deadline)break;
+          for(let j of order)if(!sel[j]&&change(i,j)){changed=true;break}
+        }
+        if(!changed)break;
+      }
+      if(best.diff===0&&round>=3)break;
+    }
+    return done(false);
   }
   if(n<=22){
     let mask=0,s=0,ds=0,k=0;
@@ -274,7 +459,7 @@ function solve(optional,baseSumCents,targetCents,allowExceed=true,preferOld=true
   }
   return done(false);
 }
-return {parseAmountToCents,parseDateKey,detectColumns,solve};
+return {parseAmountToCents,parseDateKey,detectColumns,solve,parseRules,taxValue};
 })();
 
 </script>
@@ -522,8 +707,88 @@ function cancel(){
   $('resultCard').hidden=true;$('resultTable').replaceChildren();
   if(st)st.result=null;
   show('solveAlert');show('resultAlert');$('solveText').textContent='开始凑数';
-  $('btnSolve').disabled=!st?.valid;
+  $('btnSolve').disabled=!st?.valid;syncRules();
 }
+function rulePlan(){
+  const rules=S.parseRules($('special').value);
+  if(!rules.length)return null;
+  const tax=rules.some(r=>r.rate!==null);
+  const summaries=rules.map(r=>r.desc);
+  if(!st?.ready||!st.valid)return {waiting:true,message:summaries.join('；')+'。导入明细并确认金额列后即可核对。'};
+  const col=+$('selRate').value;
+  if(tax&&col<0)throw Error('请在右侧或下方选择税率列。需要表中有实际税率，工具不会按金额推算。');
+  if(tax&&col===st.amt)throw Error('税率列与计算金额列不能相同，请重新选择。');
+  const buckets=[],keys=new Map(),byRow=new Map(),skipped=[];
+  for(let r of rules)if(r.rate!==null&&!keys.has(r.rate))keys.set(r.rate,keys.size);
+  for(let i=0;i<=keys.size;i++)buckets.push({available:0,locked:0,lo:0,hi:Infinity});
+  let total={available:0,locked:0,lo:0,hi:Infinity};
+  for(let row of st.rows)if(!row.skip){
+    const c=cell(row.no,col);
+    let rate=tax&&c&&!['e','z','b'].includes(c.t)?S.taxValue(c.v,c.z):null;
+    if(tax&&rate==null){
+      if(st.required.has(row.no))throw Error('必选的第 '+row.no+' 行税率无法识别，请核对税率列或取消勾选。');
+      skipped.push(row.no);continue;
+    }
+    const index=keys.get(rate)??keys.size;
+    byRow.set(row.no,index);
+    for(let b of [buckets[index],total]){
+      b.available++;
+      if(st.required.has(row.no))b.locked++;
+    }
+  }
+  if(!total.available)throw Error('没有可用明细。请核对税率列，支持 13%、13、0.13 等写法。');
+  let details=[];
+  for(let r of rules){
+    let b=r.rate===null?total:buckets[keys.get(r.rate)];
+    if(r.op==='all'&&!b.available)throw Error('可用明细中没有「'+r.scope+'」的发票。');
+    let q=r.op==='all'?b.available:r.count;
+    if(r.op!=='max')b.lo=Math.max(b.lo,q);
+    if(r.op!=='min')b.hi=Math.min(b.hi,q);
+    if(b.lo>b.hi)throw Error('「'+r.scope+'」的张数条件互相冲突，请修改。');
+    if(b.lo>b.available)throw Error(r.desc+'，可用的只有 '+b.available+' 张。请核对税率列、金额列或调整条件。');
+    if(b.locked>b.hi)throw Error(r.desc+'，但已手动必选 '+b.locked+' 张。请取消部分勾选或修改条件。');
+    details.push(r.desc+'（可用 '+b.available+' 张，已勾选 '+b.locked+' 张）');
+  }
+  const adjust=b=>({lo:Math.max(0,b.lo-b.locked),hi:Math.min(b.hi,b.available)-b.locked});
+  const groups=buckets.map(adjust),limits={...adjust(total),groups};
+  limits.lo=Math.max(limits.lo,groups.reduce((a,g)=>a+g.lo,0));
+  limits.hi=Math.min(limits.hi,groups.reduce((a,g)=>a+g.hi,0));
+  if(limits.lo>limits.hi)throw Error('总张数、各税率张数和手动必选行无法同时满足，请调整条件。');
+  if(!limits.hi&&!total.locked)throw Error('这些要求排除了所有可用发票，请调整条件。');
+  const warning=skipped.length?'税率无法识别，已排除第 '+skipped.slice(0,6).join('、')+(skipped.length>6?' 等':'')+' 行，共 '+skipped.length+' 行。':'';
+  return {limits,byRow,warning,message:details.join('；'),check(chosen){
+    let counts=buckets.map(()=>0);
+    for(let n of chosen){
+      if(!byRow.has(n))throw Error('结果包含税率未知的发票。');
+      counts[byRow.get(n)]++;
+    }
+    return rules.map(r=>{
+      let i=keys.get(r.rate),b=r.rate===null?total:buckets[i],num=r.rate===null?chosen.size:counts[i];
+      if(num<b.lo||num>b.hi)throw Error('「'+r.scope+'」张数校验失败，请重新计算。');
+      return r.desc+'，实际 '+num+' 张';
+    }).join('；');
+  }};
+}
+function syncRules(){
+  $('rateField').hidden=!st?.ready;
+  $('clearSpecial').hidden=!$('special').value;
+  show('taxWarning');
+  try{
+    const p=rulePlan();
+    show('ruleStatus',p?.message||'',p?.waiting?'':'ok');
+    if(p?.warning)show('taxWarning',p.warning);
+    return p;
+  }catch(e){
+    show('ruleStatus',e.message,'error');$('btnSolve').disabled=true;return {invalid:true};
+  }
+}
+$('special').oninput=cancel;
+$('selRate').onchange=cancel;
+$('clearSpecial').onclick=()=>{$('special').value='';cancel();$('special').focus()};
+$('special').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();$('btnSolve').click()}};
+for(let btn of document.querySelectorAll('[data-rule]'))btn.onclick=()=>{
+  $('special').value=btn.dataset.rule;cancel();$('special').focus();
+};
 function tab(paste){
   $('pickHelp').hidden=true;$('drop').hidden=paste;$('paste').hidden=!paste;
   $('tabFile').setAttribute('aria-pressed',String(!paste));$('tabPaste').setAttribute('aria-pressed',String(paste));
@@ -545,7 +810,7 @@ function clear(){
   $('exportHint').textContent='导出 Excel 时，第 1 张为原表，第 2 张为选中行，两张表沿用相同的列顺序和格式。原文件不变。';
   show('inputAlert');tab(false);
 }
-$('btnClear').onclick=()=>{clear();$('targetInput').value='';document.querySelector('[value=exceed]').checked=true;updateMode()};
+$('btnClear').onclick=()=>{$('special').value='';clear();$('targetInput').value='';document.querySelector('[value=exceed]').checked=true;updateMode()};
 for(let event of ['dragenter','dragover','dragleave','drop'])document.addEventListener(event,e=>{
   if(!e.dataTransfer?.types.includes('Files'))return;
   e.preventDefault();$('source').classList.toggle('drag',event==='dragover'||event==='dragenter');
@@ -580,7 +845,7 @@ function load(info){
 }
 $('sheet').onchange=selectSheet;
 function selectSheet(){
-  st.valid=false;cancel();st.index=+$('sheet').value;st.ws=st.wb.Sheets[st.wb.SheetNames[st.index]]||{};
+  st.valid=false;st.ready=false;cancel();st.index=+$('sheet').value;st.ws=st.wb.Sheets[st.wb.SheetNames[st.index]]||{};
   const ws=st.ws;st.cells=new Map();st.lastCol=-1;st.firstCol=16384;
   let idWarning='';
   if(st.xlsx)try{WorkbookIO.fixIds(st.bytes,st.index,ws)}catch{ idWarning='未能检查长号码，请核对原始发票号。'}
@@ -618,7 +883,7 @@ for(let id of ['headRow','startRow'])$(id).oninput=()=>{st.valid=false;st.ready=
 function rebuild(){
   st.valid=false;st.ready=false;cancel();st.required=new Set();st.pg=0;st.head=+$('headRow').value;st.start=+$('startRow').value;
   $('inclTotals').checked=false;$('previewBlock').hidden=true;
-  for(let id of ['selAmount','selDate','selId'])$(id).replaceChildren(new Option('—',-1));
+  for(let id of ['selAmount','selDate','selId','selRate'])$(id).replaceChildren(new Option('—',-1));
   $('chkOldFirst').disabled=true;$('chkOldFirst').checked=false;$('current').textContent='请选择有效的表格区域';
   if(!st.nos.length){show('colAlert','这个工作表没有数据，请切换工作表。');return}
   if(!['headRow','startRow'].every(id=>$(id).value!==''&&$(id).validity.valid)||st.start<=st.head){
@@ -636,8 +901,8 @@ function rebuild(){
     st.headers[c]=parts.join(' / ');
   }
   let det=S.detectColumns(st.headers);
-  for(let [id,key] of [['selAmount','amount'],['selDate','date'],['selId','id']]){
-    const opt=[new Option(key==='amount'?'请选择计算金额列':'不使用',-1)];
+  for(let [id,key] of [['selAmount','amount'],['selDate','date'],['selId','id'],['selRate','rate']]){
+    const opt=[new Option(key==='amount'?'请选择计算金额列':key==='rate'?'请选择税率列':'不使用',-1)];
     for(let c of st.cols)opt.push(new Option(label(st.headers[c],c)+(st.headers[c]?'':' · '+(val(st.start,c).slice(0,25)||'无列名')),c));
     $(id).replaceChildren(...opt);$(id).value=det[key].index;
   }
@@ -745,12 +1010,14 @@ $('btnSolve').onclick=()=>{
   if(t==null||t<0||/\.\d{3}/.test(raw.normalize('NFKC'))||!Number.isSafeInteger(t+st.totalAbs)){
     show('solveAlert','请输入有效的非负目标金额，最多保留两位小数。','error');$('targetInput').focus();return;
   }
+  const plan=syncRules();
+  if(plan?.invalid||plan?.waiting)return;
   let base=0,opt=[],whole=true;
-  for(let r of st.rows)if(!r.skip){
+  for(let r of st.rows)if(!r.skip&&(!plan||plan.byRow.has(r.no))){
     if(st.required.has(r.no))base+=r.cents;else opt.push(r);
     if(r.cents%100)whole=false;
   }
-  let args=[opt.map(({cents,date})=>({cents,date})),base,t,mode(),$('chkOldFirst').checked,4800];
+  let args=[opt.map(({cents,date,no})=>({cents,date,group:plan?.byRow.get(no)})),base,t,mode(),$('chkOldFirst').checked,4800,plan?.limits];
   let start=performance.now(),token=ticket;
   $('btnSolve').disabled=true;$('solveText').textContent='计算中…';
   function finish(res){
@@ -758,11 +1025,14 @@ $('btnSolve').onclick=()=>{
     worker?.terminate();worker=null;
     $('btnSolve').disabled=false;$('solveText').textContent='开始凑数';
     if(res.error){show('solveAlert','计算失败。'+res.error,'error');return}
+    if(res.infeasible&&plan){show('solveAlert','满足特殊要求及必选行的最低合计为 ¥'+fmt(res.minimum)+'，超过目标。请调整条件或允许超过目标。','error');return}
     if(res.infeasible){show('solveAlert','必选合计为 ¥'+fmt(base)+'，即使计入可用负数也超过目标。请调整必选行或允许超过目标。','error');return}
     let chosen=new Set(st.required);
     res.selected.forEach((v,i)=>{if(v)chosen.add(opt[i].no)});
     let sum=st.rows.reduce((a,r)=>a+(chosen.has(r.no)?r.cents:0),0);
     if(sum!==res.sumCents||(!mode()&&sum>t)){show('solveAlert','金额校验未通过，请检查金额列。','error');return}
+    try{show('ruleResult',plan?'已核对  '+plan.check(chosen)+(plan.warning?'。'+plan.warning:''):'',plan?.warning?'':'ok')}
+    catch(e){show('solveAlert',e.message,'error');return}
     st.result={...res,chosen};st.rp=0;let d=sum-t,elapsed=performance.now()-start;
     $('resultCard').hidden=false;$('stCount').textContent=chosen.size+' 张';
     $('sumTitle').textContent=(st.headers[st.amt]||U.encode_col(st.amt)+' 列')+' · 合计（元）';
@@ -776,7 +1046,7 @@ $('btnSolve').onclick=()=>{
     if(!chosen.size)hints.push('当前最佳组合为 0 张。若需要选票，请勾选必选行或调整目标。');
     const groups=new Map();
     for(let r of opt){
-      let key=r.cents+'_'+r.date;
+      let key=r.cents+'_'+r.date+'_'+(plan?.byRow.get(r.no)??'');
       if(!groups.has(key))groups.set(key,[[],[]]);groups.get(key)[chosen.has(r.no)?0:1].push(r.no);
     }
     for(let [yes,no] of groups.values())if(yes.length&&no.length){
